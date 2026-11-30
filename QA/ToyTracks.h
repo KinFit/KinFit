@@ -78,6 +78,18 @@ inline TMatrixD covariance(double p, const Resolution &res) {
   return cov;
 }
 
+/** Smearing can push theta out of [0, pi] for tracks close to the z axis.
+ *  (-theta, phi + pi, -R) is the same line; bring the parameters back into
+ *  range consistently (keeping R would describe a different track). */
+inline void normaliseTrack(double &theta, double &phi, double &R) {
+  if (theta < 0 || theta > TMath::Pi()) {
+    theta = theta < 0 ? -theta : TMath::TwoPi() - theta;
+    phi += TMath::Pi();
+    R = -R;
+  }
+  phi = TVector2::Phi_mpi_pi(phi);
+}
+
 /** Exact (unsmeared) straight track from vertex `v`. */
 inline KinFitParticle exactTrack(const TLorentzVector &truth,
                                  const TVector3 &v, const Resolution &res) {
@@ -97,14 +109,17 @@ inline KinFitParticle smearedTrack(const TLorentzVector &truth,
   straightRZ(v, truth.Vect(), R, Z);
   const double invP = 1.0 / truth.P();
   const double mInvP = rnd.Gaus(invP, res.relInvP * invP);
-  const double mTheta = rnd.Gaus(truth.Theta(), res.theta);
-  const double mPhi = rnd.Gaus(truth.Phi(), res.phi);
+  double mTheta = rnd.Gaus(truth.Theta(), res.theta);
+  double mPhi = rnd.Gaus(truth.Phi(), res.phi);
+  double mR = rnd.Gaus(R, res.R);
+  const double mZ = rnd.Gaus(Z, res.Z);
+  normaliseTrack(mTheta, mPhi, mR);
   const double p = 1.0 / mInvP;
   TLorentzVector lv;
   lv.SetXYZM(p * std::sin(mTheta) * std::cos(mPhi),
              p * std::sin(mTheta) * std::sin(mPhi), p * std::cos(mTheta),
              truth.M());
-  KinFitParticle cand(lv, rnd.Gaus(R, res.R), rnd.Gaus(Z, res.Z));
+  KinFitParticle cand(lv, mR, mZ);
   cand.setCovariance(covariance(truth.P(), res));
   return cand;
 }
@@ -191,6 +206,7 @@ inline KinFitParticle fieldTrack(const TLorentzVector &truth,
     phi = rnd->Gaus(phi, res.phi);
     R = rnd->Gaus(R, res.R);
     Z = rnd->Gaus(Z, res.Z);
+    normaliseTrack(theta, phi, R);
   }
   const double p = 1. / invP;
   TLorentzVector lv;

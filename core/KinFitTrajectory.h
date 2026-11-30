@@ -122,5 +122,7 @@ private:
   Vec fTPerp{}, fTCross{};
 
   void propagateRaw(double s, Vec &pos, Vec &dir, Vec *dDirDs) const;
+  /** Local curvature 1/rho [1/mm] at a position (0 for straight lines). */
+  double curvature(const Vec &at) const;
   Vec field(const Vec &r) const;
 };

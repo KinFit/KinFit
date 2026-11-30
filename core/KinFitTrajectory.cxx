@@ -17,6 +17,8 @@
 #include "KinFitTrajectory.h"
 #include "KinFitField.h"
 
+#include <TMath.h>
+
 #include <algorithm>
 #include <cmath>
 
@@ -174,20 +176,43 @@ double KinFitTrajectory::closestApproach(const TVector3 &point, TVector3 &pos,
   return s;
 }
 
+double KinFitTrajectory::curvature(const Vec &at) const {
+  if (fUniform)
+    return std::abs(fOmega);
+  const Vec B = field(at);
+  return std::abs(fScale) * std::sqrt(dot(B, B));
+}
+
 double KinFitTrajectory::closestApproach(const Vec &point, Vec &pos, Vec &dir,
                                          double sStart) const {
   // Newton on g(s) = (r(s) - P) . t(s), g'(s) = 1 + (r - P) . dt/ds. Steps
   // are limited to a fraction of the radius (stay on the same turn) and
   // only taken where g' > 0 (minimum).
   double s = std::isfinite(sStart) ? sStart : dot(sub(point, fPos), fDir);
-  double maxStep = 1e30;
-  if (fUniform && fOmega != 0)
-    maxStep = 0.5 / std::abs(fOmega);
-  else if (!fUniform) {
-    const Vec B = field(point);
-    const double curv = std::abs(fScale) * std::sqrt(dot(B, B));
-    if (curv > 0)
-      maxStep = 0.5 / curv;
+  const double curv = std::max(curvature(fPos), curvature(point));
+  const double maxStep = curv > 0 ? 0.5 / curv : 1e30;
+
+  // Strongly curved over the distance to the point (path > radius/2):
+  // Newton from the straight-line estimate can end on another branch of the
+  // curve. Without a warm start, scan the path coarsely for the branch
+  // closest to the point first.
+  const double chord = std::sqrt(dot(sub(point, fPos), sub(point, fPos)));
+  if (!std::isfinite(sStart) && curv > 0 && chord * curv > 0.5) {
+    const double rho = 1. / curv;
+    const double range = 2. * chord + 2. * TMath::Pi() * rho;
+    const double h = std::max(0.1 * rho, 1.);
+    const int n = std::min(int(range / h) + 1, 4000);
+    double best = 1e300;
+    for (int i = -n; i <= n; ++i) {
+      const double si = i * (range / n);
+      propagateRaw(si, pos, dir, nullptr);
+      const Vec diff = sub(pos, point);
+      const double d2 = dot(diff, diff);
+      if (d2 < best) {
+        best = d2;
+        s = si;
+      }
+    }
   }
   Vec dt;
   for (int iter = 0; iter < 50; ++iter) {
@@ -216,7 +241,12 @@ bool KinFitTrajectory::trackParameters(double &invP, double &theta,
   if (tT2 > 0)
     s = -(fPos[0] * fDir[0] + fPos[1] * fDir[1]) / tT2;
   bool ok = tT2 == 0;
-  for (int iter = 0; iter < 50 && !ok; ++iter) {
+  // Steps limited to a quarter radius: find the nearest transverse PCA, not
+  // one several turns (or metres of a curled track) away.
+  const double curv = curvature(fPos);
+  const double maxStep = curv > 0 ? 0.25 / curv : 1e30;
+  s = std::clamp(s, -maxStep, maxStep);
+  for (int iter = 0; iter < 200 && !ok; ++iter) {
     propagateRaw(s, pos, dir, &dt);
     const double h = pos[0] * dir[0] + pos[1] * dir[1];
     const double dT2 = dir[0] * dir[0] + dir[1] * dir[1];
@@ -225,7 +255,7 @@ bool KinFitTrajectory::trackParameters(double &invP, double &theta,
       hp = dT2;
     if (!(hp > 0))
       break;
-    const double step = h / hp;
+    const double step = std::clamp(h / hp, -maxStep, maxStep);
     s -= step;
     ok = std::abs(step) < 1e-10 * (1. + std::abs(s));
   }

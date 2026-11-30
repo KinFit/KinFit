@@ -436,27 +436,48 @@ void KinFitter::vertexResiduals(const double eta[5], int q, const TVector3 &v,
   res[1] = d[0] * e2[0] + d[1] * e2[1] + d[2] * e2[2];
 }
 
-bool KinFitter::startValues(TMatrixD &xi0, int variant) const {
+TVector3 KinFitter::referencePoint(int q) const {
+  const double R = y(3 + q * cov_dim, 0), phi = y(2 + q * cov_dim, 0);
+  return TVector3(-R * std::sin(phi), R * std::cos(phi), y(4 + q * cov_dim, 0));
+}
+
+std::vector<TVector3> KinFitter::alternativeStartVertices() const {
+  // Mean of the charged tracks' reference points (near the beam axis) and
+  // each reference point itself: the decay vertex is usually closer to these
+  // than to a wrong crossing of strongly curved tracks.
+  std::vector<TVector3> v;
+  TVector3 centroid;
+  for (int q = 0; q < fN; ++q)
+    if (!fIsNeutral[q])
+      centroid += referencePoint(q);
+  if (nCharged() > 0)
+    v.push_back(centroid * (1. / nCharged()));
+  for (int q = 0; q < fN; ++q)
+    if (!fIsNeutral[q])
+      v.push_back(referencePoint(q));
+  return v;
+}
+
+bool KinFitter::startValues(TMatrixD &xi0, const TVector3 *vertex) const {
   xi0.ResizeTo(std::max(nUnmeasured(), 1), 1);
   xi0.Zero();
   if (fCommonVertex) {
-    // Mean of the charged tracks' reference points (near the beam axis)
-    TVector3 centroid;
-    for (int q = 0; q < fN; ++q)
-      if (!fIsNeutral[q])
-        centroid += TVector3(
-            -y(3 + q * cov_dim, 0) * std::sin(y(2 + q * cov_dim, 0)),
-            y(3 + q * cov_dim, 0) * std::cos(y(2 + q * cov_dim, 0)),
-            y(4 + q * cov_dim, 0));
-    if (nCharged() > 0)
-      centroid *= 1. / nCharged();
-    TVector3 v = centroid;
-    if (variant == 0) {
+    TVector3 v;
+    if (vertex)
+      v = *vertex;
+    else if (fHasStartVertex)
+      v = fStartVertex;
+    else {
       // Unweighted vertex of all charged tracks in the field; a
       // non-converged estimate is still a usable start value
       const KinFitVertexFinderField finder(fCandsIn, fField.get());
       if (finder.hasEstimate())
         v = finder.getVertex();
+      else {
+        const std::vector<TVector3> alt = alternativeStartVertices();
+        if (!alt.empty())
+          v = alt.front();
+      }
     }
     for (int j = 0; j < 3; ++j)
       xi0(vertexOffset() + j, 0) = v[j];
@@ -822,31 +843,39 @@ Bool_t KinFitter::fit() {
       }
 
   TMatrixD xi0;
-  startValues(xi0, 0);
+  startValues(xi0);
   Bool_t ok = fitFrom(xi0);
 
-  // Common vertex: nearly collinear tracks determine the vertex poorly along
-  // their direction, and a far-off start value can end in a wrong local
-  // minimum (probability ~ 0). Retry once from the mean of the tracks'
-  // reference points and keep the better result.
+  // Common vertex: a poor start value (nearly collinear tracks, or a wrong
+  // crossing of strongly curved tracks) can end in a wrong local minimum
+  // (probability ~ 0) or no convergence. Then try the alternative start
+  // vertices in turn and keep the best result; stop at the first good one.
   if (fCommonVertex && (!ok || fProb < 1e-6)) {
-    TMatrixD alt;
-    startValues(alt, 1);
-    double shift = 0;
-    for (int j = 0; j < 3; ++j)
-      shift += std::pow(alt(vertexOffset() + j, 0) - xi0(vertexOffset() + j, 0),
-                        2);
-    if (shift > 1e-6) {
-      const KinFitter first(*this);
-      const Bool_t ok2 = fitFrom(alt);
-      if (ok2 && (!ok || fProb > first.fProb)) {
-        ok = ok2;
+    std::vector<TVector3> tried = {TVector3(xi0(vertexOffset(), 0),
+                                            xi0(vertexOffset() + 1, 0),
+                                            xi0(vertexOffset() + 2, 0))};
+    for (const TVector3 &start : alternativeStartVertices()) {
+      bool seen = false;
+      for (const TVector3 &t : tried)
+        seen = seen || (t - start).Mag() < 1e-3;
+      if (seen)
+        continue;
+      tried.push_back(start);
+      const KinFitter best(*this);
+      TMatrixD alt;
+      startValues(alt, &start);
+      const Bool_t okAlt = fitFrom(alt);
+      if (okAlt && (!ok || fProb > best.fProb)) {
+        ok = okAlt;
         if (fVerbose > 0)
-          std::cout << "KinFitter::fit(): second start value gave prob "
-                    << fProb << " (first " << first.fProb << ")" << std::endl;
+          std::cout << "KinFitter::fit(): start (" << start.X() << ", "
+                    << start.Y() << ", " << start.Z() << ") gave prob "
+                    << fProb << std::endl;
       } else {
-        *this = first;
+        *this = best;
       }
+      if (ok && fProb >= 1e-6)
+        break;
     }
   }
   return ok;
@@ -879,6 +908,9 @@ Bool_t KinFitter::fitFrom(const TMatrixD &xi0) {
 
   TMatrixD DT(TMatrixD::kTransposed, D);
   TMatrixD V0DT, S, VD, VDD;
+  double damping = 1.;      // fraction of the step taken (see below)
+  double prevDeltaChi2 = 0; // chi2 change of the previous iteration
+  int nFlips = 0;           // consecutive sign flips of the chi2 change
 
   for (int q = 0; q < fNumIterations; q++) {
     if (fVerbose > 0) {
@@ -953,13 +985,44 @@ Bool_t KinFitter::fitFrom(const TMatrixD &xi0) {
     }
     alphaNorm = std::sqrt(alphaNorm);
 
+    // With damped steps the iterate moves slowly and |dchi2| becomes small
+    // before the fixed point is reached: then the full step itself must be
+    // small as well (1e-3 in units of the measurement errors).
     const bool converged = std::abs(chi2 - chi2_new) < fConvergenceCriterionChi2 &&
                            dNorm < fConvergenceCriterionD &&
-                           alphaNorm < fConvergenceCriterionAlpha;
+                           alphaNorm < fConvergenceCriterionAlpha &&
+                           (damping == 1. || alphaNorm < 1e-3);
+
+    // Step damping against oscillation: in strongly non-linear cases (e.g. a
+    // poorly determined vertex with a soft, curling track) the full step can
+    // jump back and forth between two points forever. After two sign flips
+    // of the chi2 change (above the convergence threshold) only a fraction
+    // t of the step is taken; t is halved each time, down to 1/16. A damped
+    // step has the same fixed point, so the solution is unchanged;
+    // monotonically converging fits never trigger it.
+    const double deltaChi2 = chi2_new - chi2;
+    if (q > 0 && deltaChi2 * prevDeltaChi2 < 0 &&
+        std::abs(deltaChi2) > fConvergenceCriterionChi2) {
+      if (++nFlips >= 2) {
+        damping = std::max(0.5 * damping, 1. / 16.);
+        nFlips = 0;
+        if (fVerbose > 0)
+          std::cout << "KinFitter::fit(): oscillation, step damping "
+                    << damping << std::endl;
+      }
+    }
+    prevDeltaChi2 = deltaChi2;
+
     chi2 = chi2_new;
-    alpha = neu_alpha;
-    if (hasXi)
-      xi = neu_xi;
+    if (converged || damping == 1.) {
+      alpha = neu_alpha;
+      if (hasXi)
+        xi = neu_xi;
+    } else {
+      alpha += damping * (neu_alpha - alpha);
+      if (hasXi)
+        xi += damping * (neu_xi - xi);
+    }
     if (converged) {
       fConverged = true;
       break;
@@ -968,7 +1031,11 @@ Bool_t KinFitter::fitFrom(const TMatrixD &xi0) {
     D = Feta_eval(alpha, xi);
     if (hasXi)
       D_xi = Fxi_eval(alpha, xi);
-    d = d_new;
+    // f at the new point: reuse the full-step value unless damped
+    if (damping == 1.)
+      d = d_new;
+    else
+      d = f_eval(alpha, xi);
   }
 
   if (fVerbose > 0) {

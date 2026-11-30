@@ -130,10 +130,16 @@ private:
   int vertexOffset() const { return nBaseUnmeasured(); }
   /** Number of charged (vertex-constraining) particles. */
   int nCharged() const;
-  /** Start values of the unknowns; false if no start vertex was found.
-   * variant 0: vertex from KinFitVertexFinderField; 1: mean of the charged
-   * tracks' reference points (second try, see fit()). */
-  bool startValues(TMatrixD &xi0, int variant = 0) const;
+  /** Start values of the unknowns. The vertex is `vertex` if given, else
+   * the user start vertex (setStartVertex), else KinFitVertexFinderField,
+   * else the mean of the charged tracks' reference points. */
+  bool startValues(TMatrixD &xi0, const TVector3 *vertex = nullptr) const;
+  /** Further start vertices tried if the first fit fails (see fit()). */
+  std::vector<TVector3> alternativeStartVertices() const;
+  /** Reference point (-R sin(phi), R cos(phi), Z) of particle q. */
+  TVector3 referencePoint(int q) const;
+  bool fHasStartVertex = false;
+  TVector3 fStartVertex;
   /** The iteration from the start values xi0. */
   Bool_t fitFrom(const TMatrixD &xi0);
 
@@ -215,6 +221,13 @@ public:
   /** @brief Magnetic field for the track model (copied). Default: B = 0
    * (straight lines). Units: Tesla, mm, MeV/c. */
   void setField(const KinFitField &field) { fField.reset(field.clone()); }
+
+  /** @brief Start value for the common vertex (e.g. a known primary vertex)
+   * instead of KinFitVertexFinderField. */
+  void setStartVertex(const TVector3 &v) {
+    fStartVertex = v;
+    fHasStartVertex = true;
+  }
 
   /** @brief Mass constraints without explicit selection use only the first
    * `number` particles. */
