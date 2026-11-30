@@ -126,11 +126,18 @@ TVector3 v = fitter.getVertex();                // + getVertexCovariance()
   The fitted daughters carry that four-momentum; their track parameters
   (`getThetaRad()`, `getR()`, ...) stay at the reference point. Without a
   vertex fit, momenta are taken at the reference point.
-- **Start value:** `KinFitVertexFinderField` (also when not converged). If
-  the fit fails or ends with probability < 10⁻⁶, `fit()` retries once from
-  the mean of the tracks' reference points and keeps the better result:
-  nearly collinear tracks determine the vertex poorly along their direction,
-  and a far-off start can end in a wrong local minimum.
+- **Start value:** `setStartVertex(v)` if given (e.g. a known primary
+  vertex), else `KinFitVertexFinderField` (also when not converged). If the
+  fit fails or ends with probability < 10⁻⁶, `fit()` tries the mean of the
+  tracks' reference points and each reference point in turn and keeps the
+  best result: nearly collinear tracks determine the vertex poorly along
+  their direction, and a far-off start can end in a wrong local minimum.
+- **Step damping:** if χ² oscillates between iterations (two sign flips of
+  its change), only a fraction of each step is taken (halved down to 1/16).
+  This does not change the solution; normal fits never trigger it.
+- **Limits:** for nearly collinear pairs (opening ≲ 0.015 rad) in curved
+  fields the fit can still fail to converge (≲ 1 in 4000 in the toys); such
+  events are reported with `fit() == false`.
 - See [examples/vertex_field_fit.cxx](examples/vertex_field_fit.cxx).
 - **Jacobians** of the vertex equations (and of the transported momenta)
   are central finite differences: a two-track vertex fit costs about 14 µs
