@@ -42,6 +42,8 @@
 #include <memory>
 #include <vector>
 
+class KinFitField;
+
 class KinFitAnalyzer {
 private:
   std::vector<std::vector<KinFitParticle>>
@@ -50,6 +52,8 @@ private:
   int fEvents;            // Number of events to be analyzed
 
   int fVerbose; // Verbosity
+
+  std::unique_ptr<KinFitField> fField; //! magnetic field, null: B = 0
 
   // Read in data
   std::unique_ptr<TFile> fInFile;         // Input file (owns fTree)
@@ -90,6 +94,12 @@ public:
 
   void setVerbosity(int val) { fVerbose = val; }
 
+  /** @brief Magnetic field for the vertex tasks (copied; call before
+   * doFitterTask). Any KinFitField: KinFitFieldUniform (B = 0, constant
+   * Bz, By, ...), KinFitFieldByZ / KinFitFieldByXZ (histogram maps),
+   * KinFitFieldFunction. Default: B = 0 (straight tracks). */
+  void setField(const KinFitField &field);
+
   //---------------User functions---------------------------------------
 
   /** @brief Perform the automated fitting procedure.
@@ -97,7 +107,9 @@ public:
    * Reads the input tree, initializes the decay builder, runs the event loop,
    * executes the fit, and fills the output tree with the fit result.
    *
-   * @param task Task type to run (for example: "4C", "Vertex", "Mass").
+   * @param task Task type to run (for example: "4C", "Vertex", "Mass",
+   * "4C+Vertex"; see KinFitDecayBuilder). Vertex tasks also write the
+   * fitted vertex (branches VtxX, VtxY, VtxZ in mm).
    * @param pids Vector of PIDs of all particles included in the fit.
    * @param mass Optional mass or missing mass used by mass-constrained tasks.
    * @param lv Optional four-vector input required by specific tasks.

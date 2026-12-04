@@ -16,6 +16,7 @@
 
 #include "KinFitAnalyzer.h"
 #include "KinFitDecayBuilder.h"
+#include "KinFitField.h"
 
 #include "TFile.h"
 
@@ -63,6 +64,10 @@ KinFitAnalyzer::~KinFitAnalyzer() {
     foutFile->Close(); // deletes fTree_out
   if (fInFile)
     fInFile->Close(); // deletes fTree
+}
+
+void KinFitAnalyzer::setField(const KinFitField &field) {
+  fField.reset(field.clone());
 }
 
 // Select and sort particles according to their PID.
@@ -133,15 +138,23 @@ void KinFitAnalyzer::doFitterTask(TString task, std::vector<int> pids,
 
   setPids(pids);
 
+  KinFitDecayBuilder builder(task, fPids, lv, mass);
+  builder.setVerbosity(fVerbose);
+  if (fField)
+    builder.setField(*fField);
+  double vtx[3] = {0., 0., 0.};
+  if (builder.hasVertex()) {
+    fTree_out->Branch("VtxX", &vtx[0], "VtxX/D");
+    fTree_out->Branch("VtxY", &vtx[1], "VtxY/D");
+    fTree_out->Branch("VtxZ", &vtx[2], "VtxZ/D");
+  }
+
   int entries = fTree->GetEntries();
   if (fEvents < entries && fEvents > 0)
     entries = fEvents;
   if (fVerbose > 1) {
     std::cout << "EntEvents to be analyzed: " << entries << std::endl;
   }
-
-  KinFitDecayBuilder builder(task, fPids, lv, mass);
-  builder.setVerbosity(fVerbose);
 
   // start of the event loop
   if (fVerbose > 1) {
@@ -177,6 +190,10 @@ void KinFitAnalyzer::doFitterTask(TString task, std::vector<int> pids,
     builder.getFitCands(result);
     Chi2 = builder.getChi2();
     Prob = builder.getProbability();
+    const TVector3 v = builder.getVertex();
+    vtx[0] = v.X();
+    vtx[1] = v.Y();
+    vtx[2] = v.Z();
 
     // Fill output TClonesArray with fit result
     int ii = 0;

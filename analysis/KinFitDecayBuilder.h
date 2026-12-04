@@ -31,10 +31,14 @@
 #include "KinFitParticle.h"
 
 #include "TString.h"
+#include "TVector3.h"
 
 // system includes
 #include <iostream>
+#include <memory>
 #include <vector>
+
+class KinFitField;
 
 class KinFitDecayBuilder {
 private:
@@ -63,6 +67,9 @@ private:
 
   double fBestProb = 0;   // Probability of best combination
   double fBestChi2 = 1e6; // Chi2 of best combination
+  TVector3 fBestVertex;   // Fitted vertex of best combination (vertex tasks)
+
+  std::shared_ptr<const KinFitField> fField; //! magnetic field, null: B = 0
 
   int fVerbose; // Verbosity 0-1-high
 
@@ -77,8 +84,11 @@ private:
 
 public:
   /** @brief Constructor
-   * @param task String defining the task to be performed. Examples: 4C,
-   * Vertex, Mass.
+   * @param task String defining the task to be performed: 4C, Mass,
+   * Vertex, MassVtx, MissingParticle (Mom), MissingMass (MM). "4C",
+   * "MissingParticle" and "MissingMass" also come with "+Vertex" (e.g.
+   * "4C+Vertex"): the kinematic constraint plus the common vertex of all
+   * charged tracks.
    * @param pids Vector of PIDs of all particles included in the fit.
    * @param lv Optional input four-vector needed by specific tasks.
    * @param mass Optional mass or missing mass used by specific tasks.
@@ -114,6 +124,18 @@ public:
    */
   void setMass(double val) { fMass = val; }
 
+  /** @brief Magnetic field for the vertex tasks (copied). Charged tracks
+   * follow it to the common vertex; without a field (default) they are
+   * straight lines. The field is used only by tasks with a vertex. */
+  void setField(const KinFitField &field);
+
+  /** @brief Back to B = 0 (straight tracks). */
+  void clearField() { fField.reset(); }
+
+  /** @brief True if the task fits a common vertex (Vertex, MassVtx,
+   * "...+Vertex"). */
+  bool hasVertex() const;
+
   /** @brief Count the number of particle combinations in the event. */
   void countCombis();
 
@@ -134,5 +156,8 @@ public:
    * @return Best-fit probability.
    */
   double getProbability() { return fBestProb; }
+
+  /** @brief Fitted vertex of the best combination [mm] (vertex tasks). */
+  TVector3 getVertex() const { return fBestVertex; }
 };
 

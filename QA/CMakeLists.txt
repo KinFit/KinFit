@@ -93,7 +93,8 @@ kinfit_add_test(test_analyzer
   CASES builder_selects_true_combination builder_no_double_use
         builder_unknown_task_no_abort
         analyzer_mass_fit_output analyzer_event_limit
-        analyzer_processes_first_event)
+        analyzer_processes_first_event builder_4C_plus_vertex_in_field
+        analyzer_vertex_in_field)
 
 # The self-contained examples double as smoke tests.
 if(KINFIT_BUILD_EXAMPLES)

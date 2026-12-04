@@ -37,12 +37,19 @@ Int_t analysis_user(TString infileList="../KinFit/QA/test_files/input.root", TSt
     Double_t mLambda = 1.11568;
     Double_t mK = 0.493677;
 
+    // Magnetic field for the vertex tasks (default B = 0, straight tracks).
+    // The field needs tracks in MeV/c and mm (curvature 0.2998 q B / p).
+    //   KinFitFieldUniform field = KinFitFieldUniform::Bz(1.0);  // Tesla
+    //   KinFitFieldByZ field(hBy);          // By(z) map from a TH1, Tesla
+    //   RootAnalyzer.setField(field);
+
     RootAnalyzer.doFitterTask("4C", pids, -1, ppSystem);
     //RootAnalyzer.doFitterTask("Mass", pids, mLambda);  
     //RootAnalyzer.doFitterTask("MassVtx", pids, mLambda); 
     //RootAnalyzer.doFitterTask("MissingMass", pids, mK, ppSystem);  
     //RootAnalyzer.doFitterTask("MissingParticle", pids, mK, ppSystem); 
     //RootAnalyzer.doFitterTask("Vertex", pids, -1);  
+    //RootAnalyzer.doFitterTask("4C+Vertex", pids, -1, ppSystem); // + VtxX/Y/Z
     
     return 0;
 }

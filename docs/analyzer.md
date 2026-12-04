@@ -32,15 +32,37 @@ call it **once** per `KinFitAnalyzer` object.
 | --- | --- | --- |
 | `"4C"` | `add4Constraint(lv)` | `lv` |
 | `"Mass"` | `addMassConstraint(mass)` | `mass` |
-| `"Vertex"` | `addVertexConstraint()` | – (common vertex of all charged tracks, B = 0) |
+| `"Vertex"` | `addVertexConstraint()` | – (common vertex of all charged tracks) |
 | `"MissingParticle"` or `"Mom"` | `addMissingParticleConstraint(lv, mass)` | `lv`, `mass` |
 | `"MissingMass"` or `"MM"` | `addMissingMassConstraint(lv, mass)` | `lv`, `mass` |
 | `"MassVtx"` | `addMassVtxConstraint(mass)` | `mass` |
+| `"4C+Vertex"`, `"MissingMass+Vertex"`, `"MissingParticle+Vertex"` (also `"+Vtx"`, `"MM+Vertex"`, `"Mom+Vertex"`) | the kinematic constraint + `addCommonVertexConstraint()` | as without `+Vertex` |
+
+Tasks with a vertex (`Vertex`, `MassVtx`, `...+Vertex`) also write the
+fitted vertex of the best combination (branches `VtxX`, `VtxY`, `VtxZ`).
+`"+Vertex"` with `Mass` is rejected (use `MassVtx`).
 
 Check the constraint status in [kinfitter.md](kinfitter.md#constraints)
 first. A 3C fit is not available here, and the `mother` argument of
 `doFitterTask` is not used. An unknown task name is reported on stderr and
 no fit is done (no output entries).
+
+### Magnetic field
+
+```cpp
+KinFitFieldUniform field = KinFitFieldUniform::Bz(1.0);   // or By(...), B = 0
+// KinFitFieldByZ field(hBy);  KinFitFieldByXZ field(hByXZ);
+// KinFitFieldFunction field([](double x, double y, double z) { ... });
+analyzer.setField(field);                    // copied; before doFitterTask
+analyzer.doFitterTask("MassVtx", pids, 1115.683);
+```
+
+In a field the charged tracks of the vertex tasks follow it to the common
+vertex, and their momenta are taken there (see
+[kinfitter.md](kinfitter.md)). Without `setField` they are straight lines.
+Tasks without a vertex do not use the field. Units: MeV/c, mm, T.
+`KinFitDecayBuilder` has the same `setField` / `clearField`, plus
+`hasVertex()` and `getVertex()`.
 
 ## Input file
 
@@ -48,7 +70,7 @@ no fit is done (no output entries).
 | --- | --- |
 | Tree name | `data` |
 | Branch | `KinFitParticle`: a `TClonesArray` of `KinFitParticle` |
-| Per particle | four-vector with mass hypothesis, R, Z, 5×5 covariance, and `setPid()` |
+| Per particle | four-vector with mass hypothesis, R, Z, 5×5 covariance, and `setPid()`; `setCharge()` for a field; neutral hits (`KinFitParticle::fromNeutralHit`) are allowed |
 
 The PID is any integer code you choose, matched against the `pids` vector
 (the example uses GEANT3 codes: 14 = p, 9 = π⁻, 11 = K⁺).
@@ -98,6 +120,7 @@ quickly with multiplicity.
 | `Event` (int) | entry number in the input tree |
 | `KinFitParticle` (`TClonesArray`) | fitted tracks of the best combination, in `pids` order, with all particle fields (PID, track id, charge, MC truth, ...), fitted R, Z and 5×5 covariance |
 | `Chi2`, `Prob` (double) | χ² and probability of the best combination |
+| `VtxX`, `VtxY`, `VtxZ` (double) | fitted vertex [mm], vertex tasks only |
 
 Only events with a successful fit (probability > 0) are written.
 

@@ -22,6 +22,7 @@
 
 #include "KinFitAnalyzer.h"
 #include "KinFitDecayBuilder.h"
+#include "KinFitFieldUniform.h"
 
 #include <TClonesArray.h>
 #include <TFile.h>
@@ -54,6 +55,34 @@ void writeLambdaFile(const char *fname, int nEvents, unsigned seed) {
   }
   t.Write();
   delete arr;
+}
+
+/** Lambda -> p pi- in a field: tracks follow it from the decay vertex.
+ *  Returns the true decay vertices. */
+std::vector<TVector3> writeLambdaFieldFile(const char *fname, int nEvents,
+                                           unsigned seed,
+                                           const KinFitField &field) {
+  TRandom3 rnd(seed);
+  std::vector<TVector3> truth;
+  TFile f(fname, "RECREATE");
+  TTree t("data", "KinFit QA input");
+  auto *arr = new TClonesArray("KinFitParticle");
+  t.Branch("KinFitParticle", &arr);
+  for (int ev = 0; ev < nEvents; ++ev) {
+    arr->Clear();
+    const auto le = toy::lambdaEvent(rnd);
+    truth.push_back(le.decayVertex);
+    auto *p = new ((*arr)[0]) KinFitParticle(
+        toy::fieldTrack(le.proton, le.decayVertex, +1, &field, kRes, &rnd));
+    p->setPid(kPidProton);
+    auto *pi = new ((*arr)[1]) KinFitParticle(
+        toy::fieldTrack(le.pion, le.decayVertex, -1, &field, kRes, &rnd));
+    pi->setPid(kPidPion);
+    t.Fill();
+  }
+  t.Write();
+  delete arr;
+  return truth;
 }
 
 struct OutputSummary {
@@ -224,6 +253,116 @@ KF_TEST(builder_unknown_task_no_abort) {
   builder.countCombis();
   builder.buildDecay();
   KF_CHECK_NEAR(builder.getProbability(), 0, 0);
+}
+
+// ---------------------------------------------------------------------------
+// Magnetic field and vertex tasks
+// ---------------------------------------------------------------------------
+
+// "4C+Vertex": 4C plus the common vertex; in a field only with setField()
+// the tracks meet at the true vertex. "+Vertex" is rejected for "Mass".
+KF_TEST(builder_4C_plus_vertex_in_field) {
+  const KinFitFieldUniform field = KinFitFieldUniform::Bz(1.0);
+  TRandom3 rnd(21);
+  const int nEvents = 100;
+  int nWith = 0, nWithout = 0;
+  toy::Stats probWith, dvWith, dvWithout;
+  for (int ev = 0; ev < nEvents; ++ev) {
+    const auto le = toy::lambdaEvent(rnd);
+    std::vector<std::vector<KinFitParticle>> cands = {
+        {toy::fieldTrack(le.proton, le.decayVertex, +1, &field, kRes, &rnd)},
+        {toy::fieldTrack(le.pion, le.decayVertex, -1, &field, kRes, &rnd)}};
+    for (int withField = 0; withField < 2; ++withField) {
+      KinFitDecayBuilder builder("4C+Vertex", {kPidProton, kPidPion},
+                                 le.lambda);
+      KF_CHECK(builder.hasVertex());
+      if (withField)
+        builder.setField(field);
+      builder.setInputCands(cands);
+      builder.countCombis();
+      builder.buildDecay();
+      if (builder.getProbability() <= 0)
+        continue;
+      const double dv = (builder.getVertex() - le.decayVertex).Mag();
+      if (withField) {
+        ++nWith;
+        probWith.add(builder.getProbability());
+        dvWith.add(dv);
+      } else {
+        ++nWithout;
+        dvWithout.add(dv);
+      }
+    }
+  }
+  kftest::info("with field: %d fits, <prob> %.3f, <|dv|> %.3f mm; without: "
+               "%d fits, <|dv|> %.3f mm",
+               nWith, probWith.mean(), dvWith.mean(), nWithout,
+               dvWithout.mean());
+  KF_CHECK(nWith >= 0.97 * nEvents);
+  KF_CHECK_NEAR(probWith.mean(), 0.5, 0.1);
+  KF_CHECK(dvWith.mean() < 0.5 * dvWithout.mean());
+
+  KinFitDecayBuilder bad("Mass+Vertex", {kPidProton, kPidPion},
+                         TLorentzVector(), toy::kMassLambda);
+  bad.setInputCands({{toy::exactTrack(TLorentzVector(100, 0, 500, 1000),
+                                      TVector3(), kRes)},
+                     {toy::exactTrack(TLorentzVector(0, 100, 500, 1000),
+                                      TVector3(), kRes)}});
+  bad.countCombis();
+  bad.buildDecay();
+  KF_CHECK_NEAR(bad.getProbability(), 0, 0);
+}
+
+// KinFitAnalyzer::setField: the vertex task follows the tracks in the
+// field and writes the fitted vertex (VtxX, VtxY, VtxZ).
+KF_TEST(analyzer_vertex_in_field) {
+  const KinFitFieldUniform field = KinFitFieldUniform::Bz(1.0);
+  const int nEvents = 60;
+  const std::vector<TVector3> truth =
+      writeLambdaFieldFile("test_analyzer_field_in.root", nEvents, 22, field);
+  for (int withField = 0; withField < 2; ++withField) {
+    const char *out = withField ? "test_analyzer_field_out.root"
+                                : "test_analyzer_nofield_out.root";
+    {
+      KinFitAnalyzer analyzer("test_analyzer_field_in.root", out, -1);
+      if (withField)
+        analyzer.setField(field);
+      analyzer.doFitterTask("MassVtx", {kPidProton, kPidPion},
+                            toy::kMassLambda);
+    }
+    TFile f(out, "READ");
+    auto *t = f.Get<TTree>("data_fitted");
+    KF_CHECK(t != nullptr);
+    if (!t)
+      return;
+    KF_CHECK(t->GetBranch("VtxX") && t->GetBranch("VtxY") &&
+             t->GetBranch("VtxZ"));
+    int event;
+    double vx, vy, vz, prob;
+    t->SetBranchAddress("Event", &event);
+    t->SetBranchAddress("Prob", &prob);
+    t->SetBranchAddress("VtxX", &vx);
+    t->SetBranchAddress("VtxY", &vy);
+    t->SetBranchAddress("VtxZ", &vz);
+    toy::Stats dv, pr;
+    for (Long64_t i = 0; i < t->GetEntries(); ++i) {
+      t->GetEntry(i);
+      dv.add((TVector3(vx, vy, vz) - truth[event]).Mag());
+      pr.add(prob);
+    }
+    t->ResetBranchAddresses();
+    kftest::info("%s field: %lld entries, <prob> %.3f, <|dv|> %.3f mm",
+                 withField ? "with" : "without", t->GetEntries(), pr.mean(),
+                 dv.mean());
+    if (withField) {
+      KF_CHECK(t->GetEntries() >= nEvents - 2);
+      KF_CHECK_NEAR(pr.mean(), 0.5, 0.12);
+      KF_CHECK(dv.mean() < 2.);
+    } else {
+      // straight lines through curved tracks: bad chi2
+      KF_CHECK(pr.mean() < 0.2);
+    }
+  }
 }
 
 KF_TEST_MAIN()

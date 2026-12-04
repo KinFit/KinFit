@@ -15,6 +15,7 @@
 //****************************************************************************
 
 #include "KinFitDecayBuilder.h"
+#include "KinFitField.h"
 #include "KinFitter.h"
 
 /**
@@ -34,6 +35,29 @@ KinFitDecayBuilder::KinFitDecayBuilder(TString task, std::vector<int> pids,
 
   setIniSys(lv);
   setMass(mass);
+}
+
+void KinFitDecayBuilder::setField(const KinFitField &field) {
+  fField.reset(field.clone());
+}
+
+namespace {
+/** Split "<base>+Vertex" (or "+Vtx") into base task and vertex flag. */
+TString baseTask(const TString &task, bool &plusVertex) {
+  for (const char *suffix : {"+Vertex", "+Vtx"})
+    if (task.EndsWith(suffix)) {
+      plusVertex = true;
+      return TString(task(0, task.Length() - TString(suffix).Length()));
+    }
+  plusVertex = false;
+  return task;
+}
+} // namespace
+
+bool KinFitDecayBuilder::hasVertex() const {
+  bool plusVertex;
+  const TString base = baseTask(fTask, plusVertex);
+  return plusVertex || base == "Vertex" || base == "MassVtx";
 }
 
 void KinFitDecayBuilder::countCombis() {
@@ -103,23 +127,38 @@ Bool_t KinFitDecayBuilder::doFit() {
               << std::endl;
   }
   KinFitter Fitter(fFitCands);
-  if (fTask == "4C")
+  if (fField)
+    Fitter.setField(*fField);
+  bool plusVertex;
+  const TString task = baseTask(fTask, plusVertex);
+  const bool canAddVertex =
+      task == "4C" || task == "MM" || task == "MissingMass" ||
+      task == "Mom" || task == "MissingParticle";
+  if (plusVertex && !canAddVertex) {
+    std::cerr << "KinFitDecayBuilder: task \"" << fTask << "\" not available"
+              << " (\"+Vertex\" only with 4C, MissingMass, MissingParticle)"
+              << std::endl;
+    return kFALSE;
+  }
+  if (task == "4C")
     Fitter.add4Constraint(fIniSys);
-  else if (fTask == "Vertex")
+  else if (task == "Vertex")
     Fitter.addVertexConstraint();
-  else if (fTask == "MassVtx")
+  else if (task == "MassVtx")
     Fitter.addMassVtxConstraint(fMass);
-  else if (fTask == "MM" || fTask == "MissingMass")
+  else if (task == "MM" || task == "MissingMass")
     Fitter.addMissingMassConstraint(fIniSys, fMass);
-  else if (fTask == "Mom" || fTask == "MissingParticle")
+  else if (task == "Mom" || task == "MissingParticle")
     Fitter.addMissingParticleConstraint(fIniSys, fMass);
-  else if (fTask == "Mass") {
+  else if (task == "Mass") {
     Fitter.addMassConstraint(fMass);
   } else {
     std::cerr << "KinFitDecayBuilder: task \"" << fTask << "\" not available"
               << std::endl;
     return kFALSE;
   }
+  if (plusVertex)
+    Fitter.addCommonVertexConstraint();
 
   if (Fitter.fit()) {
     if (fVerbose > 1) {
@@ -128,6 +167,7 @@ Bool_t KinFitDecayBuilder::doFit() {
     if (Fitter.getProb() > fBestProb) {
       fBestProb = Fitter.getProb();
       fBestChi2 = Fitter.getChi2();
+      fBestVertex = hasVertex() ? Fitter.getVertex() : TVector3();
       if (fOutputCands.size() != 0)
         fOutputCands.clear();
       Fitter.getDaughters(fOutputCands);
