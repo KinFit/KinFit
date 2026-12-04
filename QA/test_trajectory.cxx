@@ -15,7 +15,7 @@
 //****************************************************************************
 
 // Tests for KinFitTrajectory: helix vs Runge-Kutta, closest approach,
-// track-parameter round trip.
+// track-parameter round trip, Jacobian of the closest approach.
 
 #include "KinFitTest.h"
 #include "ToyTracks.h"
@@ -177,6 +177,86 @@ KF_TEST(track_parameters_match_toy_helix) {
     KF_CHECK_NEAR(TVector2::Phi_mpi_pi(phi - ref.Phi()), 0, 1e-9);
     KF_CHECK_NEAR(R, ref.getR(), 1e-6);
     KF_CHECK_NEAR(Z, ref.getZ(), 1e-6);
+  }
+}
+
+// closestApproachJacobian == central differences of closestApproach, for
+// B = 0, charge 0, uniform Bz / By / oblique (closed form) and a By(z) map
+// and a function (Runge-Kutta), forward and backward along the track.
+KF_TEST(closest_approach_jacobian) {
+  TH1D h("hJacByZ", "", 120, -1000., 3000.);
+  for (int i = 1; i <= 120; ++i)
+    h.SetBinContent(i, 0.8 * std::exp(-0.5 * std::pow(
+                                 (h.GetBinCenter(i) - 600.) / 400., 2)));
+  const KinFitFieldByZ byz(h);
+  const KinFitFieldUniform zero, bz = KinFitFieldUniform::Bz(1.),
+                                 by = KinFitFieldUniform::By(-0.7),
+                                 oblique(0.3, 0.4, 0.8);
+  const KinFitFieldFunction fn([](double x, double, double z) {
+    return TVector3(0.05, 0.5 + 1e-4 * x + 1e-4 * z, 0.3);
+  });
+  struct Case {
+    const char *name;
+    const KinFitField *f;
+    double q;
+  } cases[] = {{"B=0", &zero, 1},    {"q=0", &bz, 0},
+               {"Bz", &bz, 1},       {"By", &by, -1},
+               {"oblique", &oblique, 1}, {"By(z)", &byz, 1},
+               {"function", &fn, -1}};
+  TRandom3 rnd(77);
+  for (const Case &c : cases) {
+    double worst = 0;
+    for (int ev = 0; ev < 20; ++ev) {
+      const double par[5] = {1. / rnd.Uniform(200, 1500), rnd.Uniform(0.2, 1.4),
+                             rnd.Uniform(-3, 3), rnd.Uniform(-5, 5),
+                             rnd.Uniform(-20, 20)};
+      auto make = [&](const double *p) {
+        return KinFitTrajectory::fromTrackParameters(p[0], p[1], p[2], p[3],
+                                                     p[4], c.q, c.f);
+      };
+      // a point near the track, 300 mm before or after the reference
+      KinFitTrajectory::Vec pt;
+      {
+        TVector3 pos, dir;
+        make(par).propagate(ev % 2 ? 300. : -300., pos, dir);
+        pt = {pos.X() + rnd.Gaus(0, 2), pos.Y() + rnd.Gaus(0, 2),
+              pos.Z() + rnd.Gaus(0, 2)};
+      }
+      KinFitTrajectory::Approach a;
+      make(par).closestApproachJacobian(pt, a);
+      // steps large enough that rounding noise of tiny entries stays small
+      const double steps[8] = {1e-5 * par[0], 1e-5, 1e-5, 1e-3,
+                               1e-3,          1e-3, 1e-3, 1e-3};
+      for (int j = 0; j < 8; ++j) {
+        double pp[5], pm[5];
+        std::copy(par, par + 5, pp);
+        std::copy(par, par + 5, pm);
+        KinFitTrajectory::Vec xp = pt, xm = pt, p1, d1, p2, d2;
+        if (j < 5) {
+          pp[j] += steps[j];
+          pm[j] -= steps[j];
+        } else {
+          xp[j - 5] += steps[j];
+          xm[j - 5] -= steps[j];
+        }
+        make(pp).closestApproach(xp, p1, d1, a.s);
+        make(pm).closestApproach(xm, p2, d2, a.s);
+        // scale: |dPos/dx| ~ 1 .. 1e5 (1/p), |dDir/dx| ~ 1e-3 .. 1e2
+        double sp = 0, sd = 0;
+        for (int i = 0; i < 3; ++i) {
+          sp = std::max(sp, std::abs(a.dPos[i][j]));
+          sd = std::max(sd, std::abs(a.dDir[i][j]));
+        }
+        for (int i = 0; i < 3; ++i) {
+          const double np = (p1[i] - p2[i]) / (2 * steps[j]);
+          const double nd = (d1[i] - d2[i]) / (2 * steps[j]);
+          worst = std::max(worst, std::abs(np - a.dPos[i][j]) / (sp + 1e-6));
+          worst = std::max(worst, std::abs(nd - a.dDir[i][j]) / (sd + 1e-9));
+        }
+      }
+    }
+    kftest::info("%-9s worst relative deviation %.2g", c.name, worst);
+    KF_CHECK(worst < 1e-5);
   }
 }
 

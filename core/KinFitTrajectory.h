@@ -82,6 +82,37 @@ public:
                          double sStart =
                              std::numeric_limits<double>::quiet_NaN()) const;
 
+  /** @brief Position and unit direction at arc length s, their derivatives
+   * d/ds, and their derivatives w.r.t. the track parameters
+   * (1/p, theta, phi, R, Z) at fixed s: dPos[i][j] = d pos_i / d par_j.
+   *
+   * Uniform fields (helix, straight line): closed form. Other fields: central
+   * differences of the Runge-Kutta transport at fixed step count, so the
+   * derivatives are those of the discretised trajectory that
+   * closestApproach() uses (consistent with it to rounding, also for field
+   * maps with kinks). Only for trajectories made by fromTrackParameters(). */
+  void transportJacobian(double s, Vec &pos, Vec &dir, Vec &dPosDs,
+                         Vec &dDirDs, double dPos[3][5],
+                         double dDir[3][5]) const;
+
+  /** Point of closest approach and its total derivatives. */
+  struct Approach {
+    double s = 0;     ///< arc length of the closest approach
+    Vec pos{}, dir{}; ///< position and unit direction there
+    /** d pos_i / d x_j and d dir_i / d x_j for
+     * x = (1/p, theta, phi, R, Z, point_x, point_y, point_z), including the
+     * shift of the closest approach (implicit function theorem on
+     * (pos(s) - point) . dir(s) = 0). */
+    double dPos[3][8]{}, dDir[3][8]{};
+  };
+
+  /** @brief closestApproach() with derivatives (see Approach). Only for
+   * trajectories made by fromTrackParameters(). */
+  void closestApproachJacobian(const Vec &point, Approach &a,
+                               double sStart =
+                                   std::numeric_limits<double>::quiet_NaN())
+      const;
+
   /** @brief KinFit track parameters at the point of closest approach to the
    * z axis in the transverse plane (r_T . t_T = 0) nearest to the reference
    * state. For a field along z this is the usual (1/p, theta, phi, R, Z) of a
@@ -111,6 +142,9 @@ private:
   double fCharge = 0;                 // [e]
   const KinFitField *fField = nullptr; // not owned, may be nullptr
   double fMaxStep = 5.;               // [mm]
+  // track parameters (1/p, theta, phi, R, Z) if made by fromTrackParameters
+  double fParams[5]{};
+  bool fHasParams = false;
 
   // Uniform field: helix around fAxis with curvature fOmega (signed) [1/mm]
   bool fUniform = true;
@@ -122,6 +156,10 @@ private:
   Vec fTPerp{}, fTCross{};
 
   void propagateRaw(double s, Vec &pos, Vec &dir, Vec *dDirDs) const;
+  /** Runge-Kutta step count for arc length s (non-uniform fields). */
+  int rungeKuttaSteps(double s) const;
+  /** Runge-Kutta transport over s in n equal steps. */
+  void propagateRK(double s, int n, Vec &pos, Vec &dir, Vec *dDirDs) const;
   /** Local curvature 1/rho [1/mm] at a position (0 for straight lines). */
   double curvature(const Vec &at) const;
   Vec field(const Vec &r) const;

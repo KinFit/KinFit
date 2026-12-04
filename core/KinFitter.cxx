@@ -329,18 +329,37 @@ bool KinFitter::transportToVertex() const {
 }
 
 TVector3 KinFitter::momentumAtVertex(const double eta[5], int q,
-                                     const TVector3 &v, double *sInOut) const {
+                                     const TVector3 &v) const {
+  const KinFitTrajectory::Approach &a = approach(eta, q, v, false);
+  const double p = 1. / eta[0];
+  return TVector3(p * a.dir[0], p * a.dir[1], p * a.dir[2]);
+}
+
+const KinFitTrajectory::Approach &
+KinFitter::approach(const double eta[5], int q, const TVector3 &v,
+                    bool jacobian) const {
+  if ((int)fApproach.size() != fN)
+    fApproach.assign(fN, ApproachCache());
+  ApproachCache &c = fApproach[q];
+  const double key[8] = {eta[0], eta[1], eta[2], eta[3],
+                         eta[4], v.X(),  v.Y(),  v.Z()};
+  const bool same = c.valid && std::equal(key, key + 8, c.key);
+  if (same && (c.hasJacobian || !jacobian))
+    return c.a;
   const KinFitTrajectory t = KinFitTrajectory::fromTrackParameters(
       eta[0], eta[1], eta[2], eta[3], eta[4], fCharge[q], fField.get());
-  KinFitTrajectory::Vec pos, dir;
-  // warm start from a nearby solution (finite differences); NaN = none
-  const double s = t.closestApproach({v.X(), v.Y(), v.Z()}, pos, dir,
-                                     sInOut ? *sInOut
-                                            : std::numeric_limits<double>::quiet_NaN());
-  if (sInOut)
-    *sInOut = s;
-  const double p = 1. / eta[0];
-  return TVector3(p * dir[0], p * dir[1], p * dir[2]);
+  const KinFitTrajectory::Vec vv = {v.X(), v.Y(), v.Z()};
+  // same point without Jacobian: the search is done, start from its result
+  const double sStart =
+      same ? c.a.s : std::numeric_limits<double>::quiet_NaN();
+  if (jacobian)
+    t.closestApproachJacobian(vv, c.a, sStart);
+  else
+    c.a.s = t.closestApproach(vv, c.a.pos, c.a.dir, sStart);
+  std::copy(key, key + 8, c.key);
+  c.valid = true;
+  c.hasJacobian = jacobian;
+  return c.a;
 }
 
 std::vector<KinFitTrackKinematics>
@@ -364,76 +383,78 @@ KinFitter::kinematics(const TMatrixD &m, const TMatrixD &xi,
       continue;
     // In a field the momentum direction changes along the track: momentum
     // conservation holds at the vertex, so use the momentum at the closest
-    // approach to the vertex (|p| and E unchanged). Derivatives by central
-    // differences.
+    // approach to the vertex (|p| and E unchanged).
     double eta[5];
     for (int j = 0; j < 5; ++j)
       eta[j] = m(j + q * cov_dim, 0);
-    double s0 = std::numeric_limits<double>::quiet_NaN();
-    const TVector3 p = momentumAtVertex(eta, q, v, &s0);
-    k[q].px = p.X();
-    k[q].py = p.Y();
-    k[q].pz = p.Z();
+    // p = dir / (1/p): derivatives from those of the direction at the
+    // closest approach (KinFitTrajectory::closestApproachJacobian).
+    const KinFitTrajectory::Approach &a = approach(eta, q, v, derivatives);
+    const double p = 1. / eta[0];
+    k[q].px = p * a.dir[0];
+    k[q].py = p * a.dir[1];
+    k[q].pz = p * a.dir[2];
     if (!derivatives)
       continue;
-    for (int j = 0; j < 5; ++j) {
-      const double h = j == 0   ? 1e-6 * std::abs(eta[0])
-                       : j <= 2 ? 1e-6
-                                : 1e-4;
-      double ep[5], em[5];
-      std::copy(eta, eta + 5, ep);
-      std::copy(eta, eta + 5, em);
-      ep[j] += h;
-      em[j] -= h;
-      double sp = s0, sm = s0;
-      const TVector3 dp = (momentumAtVertex(ep, q, v, &sp) -
-                           momentumAtVertex(em, q, v, &sm)) *
-                          (0.5 / h);
-      for (int i = 0; i < 3; ++i)
-        k[q].dEta[i][j] = dp[i];
-    }
-    for (int j = 0; j < 3; ++j) {
-      TVector3 vp(v), vm(v);
-      vp[j] += 1e-4;
-      vm[j] -= 1e-4;
-      double sp = s0, sm = s0;
-      const TVector3 dp = (momentumAtVertex(eta, q, vp, &sp) -
-                           momentumAtVertex(eta, q, vm, &sm)) *
-                          (0.5 / 1e-4);
-      for (int i = 0; i < 3; ++i)
-        k[q].dVtx[i][j] = dp[i];
+    for (int i = 0; i < 3; ++i) {
+      for (int j = 0; j < 5; ++j)
+        k[q].dEta[i][j] = p * a.dDir[i][j];
+      k[q].dEta[i][0] -= p * p * a.dir[i];
+      for (int j = 0; j < 3; ++j)
+        k[q].dVtx[i][j] = p * a.dDir[i][5 + j];
     }
   }
   return k;
 }
 
 void KinFitter::vertexResiduals(const double eta[5], int q, const TVector3 &v,
-                                double res[2], double *sInOut) const {
-  const KinFitTrajectory t = KinFitTrajectory::fromTrackParameters(
-      eta[0], eta[1], eta[2], eta[3], eta[4], fCharge[q], fField.get());
-  KinFitTrajectory::Vec pos, dir;
+                                double res[2], double (*dRes)[8]) const {
+  const KinFitTrajectory::Approach &ap = approach(eta, q, v, dRes != nullptr);
   const KinFitTrajectory::Vec vv = {v.X(), v.Y(), v.Z()};
-  // warm start from a nearby solution (finite differences); NaN = none
-  const double s =
-      t.closestApproach(vv, pos, dir,
-                        sInOut ? *sInOut
-                               : std::numeric_limits<double>::quiet_NaN());
-  if (sInOut)
-    *sInOut = s;
+  const KinFitTrajectory::Vec &pos = ap.pos, &dir = ap.dir;
   // Distance vector at the point of closest approach (perpendicular to the
   // track), in two directions e1 = dir x a / |.|, e2 = dir x e1.
-  const TVector3 &a = fVtxAxis[q];
-  double e1[3] = {dir[1] * a.Z() - dir[2] * a.Y(), dir[2] * a.X() - dir[0] * a.Z(),
-                  dir[0] * a.Y() - dir[1] * a.X()};
+  const TVector3 &ax = fVtxAxis[q];
+  const double a[3] = {ax.X(), ax.Y(), ax.Z()};
+  auto cross = [](const double *x, const double *y, double *out) {
+    out[0] = x[1] * y[2] - x[2] * y[1];
+    out[1] = x[2] * y[0] - x[0] * y[2];
+    out[2] = x[0] * y[1] - x[1] * y[0];
+  };
+  double e1[3], e2[3];
+  cross(dir.data(), a, e1);
   const double n1 = std::sqrt(e1[0] * e1[0] + e1[1] * e1[1] + e1[2] * e1[2]);
   for (double &c : e1)
     c /= n1;
-  const double e2[3] = {dir[1] * e1[2] - dir[2] * e1[1],
-                        dir[2] * e1[0] - dir[0] * e1[2],
-                        dir[0] * e1[1] - dir[1] * e1[0]};
+  cross(dir.data(), e1, e2);
   const double d[3] = {pos[0] - vv[0], pos[1] - vv[1], pos[2] - vv[2]};
   res[0] = d[0] * e1[0] + d[1] * e1[1] + d[2] * e1[2];
   res[1] = d[0] * e2[0] + d[1] * e2[1] + d[2] * e2[2];
+  if (!dRes)
+    return;
+  // res_k = d . e_k with d = pos - v:
+  //   de1 = (1 - e1 e1^T) (ddir x a) / |dir x a|,  de2 = ddir x e1 + dir x de1
+  for (int j = 0; j < 8; ++j) {
+    const double dd[3] = {ap.dPos[0][j] - (j == 5), ap.dPos[1][j] - (j == 6),
+                          ap.dPos[2][j] - (j == 7)};
+    const double dDir[3] = {ap.dDir[0][j], ap.dDir[1][j], ap.dDir[2][j]};
+    double u[3], de1[3], t1[3], t2[3], de2[3];
+    cross(dDir, a, u);
+    const double ue = u[0] * e1[0] + u[1] * e1[1] + u[2] * e1[2];
+    for (int i = 0; i < 3; ++i)
+      de1[i] = (u[i] - ue * e1[i]) / n1;
+    cross(dDir, e1, t1);
+    cross(dir.data(), de1, t2);
+    for (int i = 0; i < 3; ++i)
+      de2[i] = t1[i] + t2[i];
+    double r0 = 0, r1 = 0;
+    for (int i = 0; i < 3; ++i) {
+      r0 += dd[i] * e1[i] + d[i] * de1[i];
+      r1 += dd[i] * e2[i] + d[i] * de2[i];
+    }
+    dRes[0][j] = r0;
+    dRes[1][j] = r1;
+  }
 }
 
 TVector3 KinFitter::referencePoint(int q) const {
@@ -509,9 +530,6 @@ namespace {
 int nBaseRows(bool missingMass, bool fourRows) {
   return missingMass ? 1 : (fourRows ? 4 : 0);
 }
-// Finite-difference steps for the vertex Jacobians: 1/p (relative), angles
-// [rad], lengths [mm]; neutral hits never enter the vertex rows.
-constexpr double kStepInvPRel = 1e-6, kStepAngle = 1e-6, kStepLength = 1e-4;
 } // namespace
 
 // Evaluate constraint equations: [kinematic rows][mass rows][vertex rows].
@@ -660,32 +678,21 @@ TMatrixD KinFitter::Feta_eval(const TMatrixD &m_iter, const TMatrixD &xi_iter) {
     ++row;
   }
 
-  // Vertex rows: central differences of the residuals of each track (the
-  // closest approach in a general field has no closed form).
+  // Vertex rows: analytic derivatives of the residuals of each track
+  // (KinFitTrajectory::closestApproachJacobian).
   if (fCommonVertex) {
     const int vo = vertexOffset();
     const TVector3 v(xi_iter(vo, 0), xi_iter(vo + 1, 0), xi_iter(vo + 2, 0));
     for (int q = 0; q < fN; ++q) {
       if (fIsNeutral[q])
         continue;
-      double eta[5];
+      double eta[5], res[2], dRes[2][8];
       for (int j = 0; j < 5; ++j)
         eta[j] = m_iter(j + q * cov_dim, 0);
-      const double s0 = std::numeric_limits<double>::quiet_NaN();
+      vertexResiduals(eta, q, v, res, dRes);
       for (int j = 0; j < 5; ++j) {
-        const double h = j == 0   ? kStepInvPRel * std::abs(eta[0])
-                         : j <= 2 ? kStepAngle
-                                  : kStepLength;
-        double ep[5], em[5], rp[2], rm[2];
-        std::copy(eta, eta + 5, ep);
-        std::copy(eta, eta + 5, em);
-        ep[j] += h;
-        em[j] -= h;
-        double sp = s0, sm = s0;
-        vertexResiduals(ep, q, v, rp, &sp);
-        vertexResiduals(em, q, v, rm, &sm);
-        H(row, j + q * cov_dim) = (rp[0] - rm[0]) / (2 * h);
-        H(row + 1, j + q * cov_dim) = (rp[1] - rm[1]) / (2 * h);
+        H(row, j + q * cov_dim) = dRes[0][j];
+        H(row + 1, j + q * cov_dim) = dRes[1][j];
       }
       row += 2;
     }
@@ -779,16 +786,11 @@ TMatrixD KinFitter::Fxi_eval(const TMatrixD &m_iter, const TMatrixD &xi_iter) {
       double eta[5];
       for (int j = 0; j < 5; ++j)
         eta[j] = m_iter(j + q * cov_dim, 0);
-      const double s0 = std::numeric_limits<double>::quiet_NaN();
+      double res[2], dRes[2][8];
+      vertexResiduals(eta, q, v, res, dRes);
       for (int j = 0; j < 3; ++j) {
-        TVector3 vp(v), vm(v);
-        vp[j] += kStepLength;
-        vm[j] -= kStepLength;
-        double rp[2], rm[2], sp = s0, sm = s0;
-        vertexResiduals(eta, q, vp, rp, &sp);
-        vertexResiduals(eta, q, vm, rm, &sm);
-        H(row, vo + j) = (rp[0] - rm[0]) / (2 * kStepLength);
-        H(row + 1, vo + j) = (rp[1] - rm[1]) / (2 * kStepLength);
+        H(row, vo + j) = dRes[0][5 + j];
+        H(row + 1, vo + j) = dRes[1][5 + j];
       }
       row += 2;
     }

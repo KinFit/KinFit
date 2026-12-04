@@ -140,9 +140,14 @@ TVector3 v = fitter.getVertex();                // + getVertexCovariance()
   events are reported with `fit() == false`.
 - See [examples/vertex_field_fit.cxx](examples/vertex_field_fit.cxx).
 - **Jacobians** of the vertex equations (and of the transported momenta)
-  are central finite differences: a two-track vertex fit costs about 14 µs
-  (the former two-line constraint 4 µs, but without vertex, field or more
-  tracks).
+  are analytic: closed form for uniform fields (B = 0, constant Bz, By,
+  any direction); for field maps and functions the transport derivatives
+  at fixed arc length are differences of the Runge-Kutta transport, the
+  shift of the closest approach is analytic. The closest approach and its
+  Jacobian are cached per track, so one iteration computes them once.
+  Four tracks + vertex in Bz = 1 T cost about 40 µs per fit, in a By(z)
+  map about 150 µs (with finite differences of the whole closest-approach
+  search: 145 and 1100 µs).
 
 The former `addVertexConstraint()` (first two tracks, straight lines, no
 vertex returned) is replaced by this constraint; for two straight tracks
@@ -248,9 +253,23 @@ p = √(E² − m²):
 **Common vertex:** for track i with trajectory r(s) and closest approach s*
 to v⃗, the residuals are fⱼ = eⱼ · (r(s*) − v⃗), j = 1, 2, with
 e₁ = t × a/|t × a| (a a fixed coordinate axis, t the direction at s*) and
-e₂ = t × e₁. Their derivatives with respect to the track parameters and v⃗
-(and those of the transported momentum p t(s*)) are taken by central
-differences (steps: 10⁻⁶ relative for 1/p, 10⁻⁶ rad, 10⁻⁴ mm).
+e₂ = t × e₁. Their derivatives with respect to the track parameters η and v⃗
+(and those of the transported momentum p t(s*)) are analytic
+(`KinFitTrajectory::closestApproachJacobian`):
+
+```text
+g(s, η, v) = (r(s) − v) · t(s) = 0                 (closest approach)
+ds*/dx     = −(∂g/∂x) / (∂g/∂s),   ∂g/∂s = r'·t + (r − v)·t'
+dr*/dx     = ∂r/∂x + r' ds*/dx,     dt*/dx = ∂t/∂x + t' ds*/dx
+de₁        = (1 − e₁e₁ᵀ)(dt × a)/|t × a|,   de₂ = dt × e₁ + t × de₁
+```
+
+∂r/∂η and ∂t/∂η at fixed s are closed form for the helix
+r(s) = r₀ + (t₀·b) s b + sin(ωs)/ω t⊥ + (1 − cos ωs)/ω t⊥ × b
+(ω = κ q |B| / p; only ω depends on 1/p). In non-uniform fields they are
+central differences of the Runge-Kutta transport with the same step count
+(10⁻⁶ relative for 1/p, 10⁻⁶ rad, 10⁻⁴ mm), and r', t' differences in s, so
+the derivatives belong to the discretised trajectory that f uses.
 
 All Jacobians are checked against central finite differences in
 `test_kinfitter` and `test_vertexfit` (`jacobian_*`).

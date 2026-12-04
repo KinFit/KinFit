@@ -29,6 +29,7 @@
 // framework includes
 #include "KinFitField.h"
 #include "KinFitParticle.h"
+#include "KinFitTrajectory.h"
 
 // ROOT includes
 #include "TLorentzVector.h"
@@ -106,6 +107,15 @@ private:
   std::vector<TVector3> fOrigin;    // production point of neutral hits
                                     // (used without common vertex)
   std::vector<TVector3> fVtxAxis;   //! reference axis of the vertex residuals
+  /** Closest approach of charged track q to the vertex for the last
+   * (eta, v) asked for: f_eval, Feta_eval and Fxi_eval of one iteration
+   * share it instead of repeating the search and its Jacobian. */
+  struct ApproachCache {
+    double key[8] = {};
+    bool valid = false, hasJacobian = false;
+    KinFitTrajectory::Approach a;
+  };
+  mutable std::vector<ApproachCache> fApproach; //!
   TVector3 fVertex;                 // fitted common vertex
   TMatrixD fVertexCov;              //! its 3x3 covariance
 
@@ -119,11 +129,17 @@ private:
    * vertex in a non-zero field). */
   bool transportToVertex() const;
   /** Momentum of charged particle q at its closest approach to v. */
-  TVector3 momentumAtVertex(const double eta[5], int q, const TVector3 &v,
-                            double *sInOut = nullptr) const;
-  /** Vertex residuals (2) of charged particle q with parameters eta[5]. */
+  TVector3 momentumAtVertex(const double eta[5], int q,
+                            const TVector3 &v) const;
+  /** Closest approach of charged particle q (parameters eta) to v, with
+   * its Jacobian if asked for; cached (see fApproach). */
+  const KinFitTrajectory::Approach &approach(const double eta[5], int q,
+                                             const TVector3 &v,
+                                             bool jacobian) const;
+  /** Vertex residuals (2) of charged particle q with parameters eta[5];
+   * with dRes also their derivatives w.r.t. (eta[0..4], vx, vy, vz). */
   void vertexResiduals(const double eta[5], int q, const TVector3 &v,
-                       double res[2], double *sInOut = nullptr) const;
+                       double res[2], double (*dRes)[8] = nullptr) const;
   /** Unknowns of the kinematic constraint (3C: 1, MissingParticle: 3). */
   int nBaseUnmeasured() const;
   /** Row of the vertex in xi (only with the common vertex constraint). */
@@ -220,7 +236,10 @@ public:
 
   /** @brief Magnetic field for the track model (copied). Default: B = 0
    * (straight lines). Units: Tesla, mm, MeV/c. */
-  void setField(const KinFitField &field) { fField.reset(field.clone()); }
+  void setField(const KinFitField &field) {
+    fField.reset(field.clone());
+    fApproach.clear();
+  }
 
   /** @brief Start value for the common vertex (e.g. a known primary vertex)
    * instead of KinFitVertexFinderField. */
