@@ -21,9 +21,8 @@
  * Charged tracks are generated from a known vertex in Bz = 1 T, propagated
  * along their helices to the point of closest approach (PCA) to the z axis,
  * and stored as KinFitParticles (R, Z, theta, phi at the PCA). Then the
- * helix finder KinFitVertexFinderConstB, the general-field finder
- * KinFitVertexFinderField (here with a uniform Bz) and the straight-line
- * KinFitVertexFinder are compared.
+ * field-aware finder KinFitVertexFinderField (exact helices in a uniform
+ * field) is compared with the straight-line KinFitVertexFinder.
  *
  * Units: MeV/c, mm, Tesla.
  */
@@ -33,7 +32,6 @@
 #ifndef __CLING__
 #include "KinFitVertexFinder.h"
 #include "KinFitFieldUniform.h"
-#include "KinFitVertexFinderConstB.h"
 #include "KinFitVertexFinderField.h"
 #include "KinFitParticle.h"
 #endif
@@ -92,8 +90,8 @@ int vertex_constB(int nEvents = 10) {
 
   std::printf("Vertex finding in Bz = %.1f T, 3 tracks/event, no smearing\n",
               bz);
-  std::printf("%-28s %14s %14s %14s\n", "true vertex [mm]", "|d| ConstB",
-              "|d| Field", "|d| lines");
+  std::printf("%-28s %14s %14s\n", "true vertex [mm]", "|d| helices",
+              "|d| lines");
   const KinFitFieldUniform field = KinFitFieldUniform::Bz(bz);
 
   for (int ev = 0; ev < nEvents; ++ev) {
@@ -107,14 +105,12 @@ int vertex_constB(int nEvents = 10) {
       cands.push_back(trackAtPCA(vTrue, p, (t % 2) ? -1 : +1, bz, 139.570));
     }
 
-    KinFitVertexFinderConstB helixFinder(cands, bz);
+    // KinFitVertexFinderField(cands, bz) is the shorthand for constant Bz
     KinFitVertexFinderField fieldFinder(cands, &field); // any KinFitField
     KinFitVertexFinder lineFinder(cands);
 
-    std::printf("(%7.2f, %7.2f, %7.2f)    %14.6f %14.6f %14.3f\n", vTrue.X(),
-                vTrue.Y(), vTrue.Z(),
-                (helixFinder.getVertex() - vTrue).Mag(),
-                (fieldFinder.getVertex() - vTrue).Mag(),
+    std::printf("(%7.2f, %7.2f, %7.2f)    %14.6f %14.3f\n", vTrue.X(),
+                vTrue.Y(), vTrue.Z(), (fieldFinder.getVertex() - vTrue).Mag(),
                 (lineFinder.getVertex() - vTrue).Mag());
   }
   return 0;

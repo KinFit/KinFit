@@ -15,6 +15,7 @@
 //****************************************************************************
 
 #include "KinFitVertexFinderField.h"
+#include "KinFitFieldUniform.h"
 #include "KinFitTrajectory.h"
 
 #include <TMatrixDSym.h>
@@ -53,6 +54,19 @@ bool solveLines(const std::vector<TVector3> &r, const std::vector<TVector3> &t,
 KinFitVertexFinderField::KinFitVertexFinderField(
     const std::vector<KinFitParticle> &cands, const KinFitField *field,
     int maxIterations, double tolerance) {
+  run(cands, field, maxIterations, tolerance);
+}
+
+KinFitVertexFinderField::KinFitVertexFinderField(
+    const std::vector<KinFitParticle> &cands, double bzTesla,
+    int maxIterations, double tolerance) {
+  const KinFitFieldUniform field = KinFitFieldUniform::Bz(bzTesla);
+  run(cands, &field, maxIterations, tolerance);
+}
+
+void KinFitVertexFinderField::run(const std::vector<KinFitParticle> &cands,
+                                  const KinFitField *field, int maxIterations,
+                                  double tolerance) {
   std::vector<KinFitTrajectory> traj;
   for (const KinFitParticle &c : cands) {
     if (c.isNeutralHit())

@@ -48,7 +48,7 @@ kinfit_add_test(test_vertexfinder
         field_finder_exact_vertex field_finder_estimate_without_convergence
         helix_exact_vertex helix_low_pt_loopers helix_negative_field
         helix_zero_field_equals_lines helix_neutral_tracks_are_lines
-        helix_refit_after_setters helix_parallel_tracks_fail_cleanly)
+        helix_wrong_field_sign helix_parallel_tracks_fail_cleanly)
 
 kinfit_add_test(test_kinfitter
   LABELS core fitter

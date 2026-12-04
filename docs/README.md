@@ -28,8 +28,7 @@ their covariances, χ², fit probability and pulls.
 | `KinFitField`, `KinFitFieldUniform`, `KinFitFieldByZ`, `KinFitFieldByXZ`, `KinFitFieldFunction` | Magnetic field models: B = 0, constant Bz/By, By(z) / By(x, z) histograms, user function |
 | `KinFitTrajectory` | Track propagation in a field (exact helix if uniform, Runge-Kutta otherwise) |
 | `KinFitVertexFinder` | Least-squares common point of straight tracks |
-| `KinFitVertexFinderConstB` | Common point of helix tracks in a constant field Bz |
-| `KinFitVertexFinderField` | Common point of tracks in any field model |
+| `KinFitVertexFinderField` | Common point of tracks in any field model (B = 0, constant Bz/By, maps, function) |
 | `KinFitDecayCandFinder` | Builds a decaying "mother" candidate (e.g. Λ) from its daughters and two vertices, as input for a 3C fit |
 | `KinFitDecayBuilder` | Loops over all particle combinations of an event and keeps the best fit |
 | `KinFitAnalyzer` | Reads a tree of `KinFitParticle`s, runs `KinFitDecayBuilder` per event, writes the best fit |

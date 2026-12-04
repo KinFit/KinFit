@@ -7,7 +7,6 @@ before or after a fit.
 | Class | Track model | Output |
 | --- | --- | --- |
 | `KinFitVertexFinder` | straight lines | vertex position |
-| `KinFitVertexFinderConstB` | helices in constant Bz (straight lines for neutrals) | vertex position |
 | `KinFitVertexFinderField` | any `KinFitField` (B = 0, Bz, By, By(z), By(x,z), function) | vertex position |
 | `KinFitDecayCandFinder` | – | a mother `KinFitParticle` with covariance, for a 3C fit |
 
@@ -53,51 +52,46 @@ Only an exactly zero determinant is detected, so a nearly singular system
 (e.g. a single track) can return a meaningless point. Use at least two
 non-parallel tracks.
 
-## KinFitVertexFinderConstB: helices in constant Bz
+## Constant Bz (formerly KinFitVertexFinderConstB)
 
-For charged tracks in a solenoid-like field, the straight-line model is wrong
-away from the beam axis. `KinFitVertexFinderConstB` follows each track as a
-helix through its point of closest approach (PCA) to the z axis.
+For charged tracks in a solenoid-like field the straight-line model is
+wrong away from the beam axis. `KinFitVertexFinderField` with a uniform
+field follows each track as an exact helix; a shorthand constructor takes
+Bz directly:
 
 ```cpp
-for (auto &t : tracks) t.setCharge(q);    // charge is required
-KinFitVertexFinderConstB finder(tracks, 1.0 /* Bz [T] */);
-TVector3 vertex = finder.getVertex();     // mm, (-1000,-1000,-1000) on failure
+for (auto &t : tracks) t.setCharge(q);           // charge is required
+KinFitVertexFinderField finder(tracks, 1.0);     // Bz [T]
+// same as: KinFitFieldUniform f = KinFitFieldUniform::Bz(1.0);
+//          KinFitVertexFinderField finder(tracks, &f);
+TVector3 vertex = finder.getVertex();            // mm
+bool ok = finder.isValid();                      // converged
 
-// Change settings and run again:
-finder.setMagneticFieldBz(0.5);
-finder.setMaxIterations(20);
-finder.setConvergenceTolerance(1e-4);     // mm
-finder.setVerbosity(1);                   // 1: summary, 2: every iteration
-finder.fit();
+KinFitVertexFinderField tight(tracks, 1.0, 50 /* max iterations */,
+                              1e-5 /* tolerance [mm] */);
 ```
+
+(Write `0.` rather than `0` for B = 0: a literal `0` is also a null
+pointer, so the call would be ambiguous.)
 
 Requirements:
 
 - Units: **MeV/c, mm, T** (see [conventions.md](conventions.md)).
-- The track parameters (θ, φ, p, R, Z) must be given **at the PCA**.
+- The track parameters (θ, φ, p, R, Z) must be given **at the PCA** to the
+  z axis.
 - Bz > 0 points along +z; positive particles then turn clockwise seen
   from +z.
-- Neutral tracks (charge 0), Bz = 0 and tracks along the beam axis are
-  treated as straight lines. With Bz = 0 the result equals
+- Charge 0 and B = 0 give straight lines; with B = 0 the result equals
   `KinFitVertexFinder`.
 
-Algorithm:
-
-1. Start from the straight-line solution (if that is singular, from the
-   average of the PCAs).
-2. Project the current vertex estimate onto every helix. The starting point
-   is the exact closest point on the transverse circle, on the helix turn
-   closest in z, which handles loopers. Safeguarded Newton steps on the 3D
-   distance then refine it.
-3. Replace each helix by its tangent line at that point and solve the
-   straight-line system.
-4. Repeat until the vertex moves less than the tolerance (default 1 µm),
-   at most `setMaxIterations` times (default 10).
+Strongly curved tracks (loopers) are handled by the closest-approach search
+of `KinFitTrajectory`: if the path to the vertex estimate is longer than
+half a radius it first scans the trajectory for the branch closest to the
+point, then refines with limited Newton steps.
 
 As for the straight-line finder, tracks are unweighted and no vertex
 covariance is provided. With exact (unsmeared) helices the vertex is
-reproduced to better than 10⁻⁵ mm, while straight lines are off by
+reproduced to better than 10⁻⁴ mm, while straight lines are off by
 0.01 – 0.5 mm in 1 T. See
 [examples/vertex_constB.cxx](examples/vertex_constB.cxx).
 

@@ -26,8 +26,8 @@ GeV.
 Some classes **do** fix the units, so MeV/c and mm are the recommended
 default:
 
-- `KinFitVertexFinderConstB` converts pT to a curvature radius with
-  ρ[mm] = pT[MeV/c] / (0.299792458 · |q| · Bz[T]).
+- `KinFitTrajectory` converts pT to a curvature radius with
+  ρ[mm] = pT[MeV/c] / (0.299792458 · |q| · B⊥[T]).
 - `KinFitDecayCandFinder` has a default Λ mass of 1115.683 (MeV/c²) and
   default vertex resolutions in mm.
 
@@ -113,7 +113,7 @@ x axis = x, y axis = z), `KinFitFieldFunction` (user callback). Histograms
 are copied, interpolated linearly and held constant beyond the outer bin
 centres. Curvature: 1/ρ = 0.299792458 · q · B / p (MeV/c, T, mm).
 
-`KinFitVertexFinderConstB` takes the field component Bz in tesla, positive along
+`KinFitVertexFinderField(tracks, bz)` takes the field component Bz in tesla, positive along
 +z. With Bz > 0, positive particles turn **clockwise** seen from +z
 (F = q v × B). The charge comes from `KinFitParticle::getCharge()`, so set it
 with `setCharge()`.
@@ -130,7 +130,7 @@ with `setCharge()`.
 | four-momentum | constructor, `SetXYZM`, … | the mass is the particle hypothesis used in energy terms |
 | R, Z | constructor, `setR`, `setZ` | |
 | covariance | `setCovariance` | 5×5, see above |
-| charge | `setCharge` | needed for `KinFitVertexFinderConstB` |
+| charge | `setCharge` | needed in a magnetic field (`KinFitVertexFinderField`, `KinFitter::setField`) |
 | PID | `setPid` | user-defined code; used by `KinFitAnalyzer` to select particles |
 | track id | `setTrackId` | free for the user, copied to the output |
 | MC truth, sector, β, TOF, … | various setters | bookkeeping only, not used by the fit |

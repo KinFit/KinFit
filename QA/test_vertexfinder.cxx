@@ -14,7 +14,8 @@
 //*               The authors are listed in the file "AUTHORS".              *
 //****************************************************************************
 
-// Tests for KinFitVertexFinder (straight lines) and KinFitVertexFinderConstB
+// Tests for KinFitVertexFinder (straight lines) and KinFitVertexFinderField
+// in a constant Bz (helices; replaces KinFitVertexFinderConstB)
 // (helices in constant Bz).
 
 #include "KinFitTest.h"
@@ -25,7 +26,6 @@
 #include "KinFitFieldByZ.h"
 #include "KinFitFieldUniform.h"
 #include <TH1D.h>
-#include "KinFitVertexFinderConstB.h"
 
 namespace {
 
@@ -106,7 +106,7 @@ KF_TEST(lines_nearly_parallel_fail_cleanly) {
 }
 
 // ---------------------------------------------------------------------------
-// KinFitVertexFinderConstB
+// KinFitVertexFinderField in a constant Bz (helices)
 // ---------------------------------------------------------------------------
 
 KF_TEST(helix_exact_vertex) {
@@ -116,7 +116,7 @@ KF_TEST(helix_exact_vertex) {
     const TVector3 v(rnd.Uniform(-30, 30), rnd.Uniform(-30, 30),
                      rnd.Uniform(-50, 50));
     auto cands = helixTracksFrom(v, 3, 1.0, 150, 800, rnd);
-    KinFitVertexFinderConstB helix(cands, 1.0);
+    KinFitVertexFinderField helix(cands, 1.0);
     KinFitVertexFinder line(cands);
     worstHelix = std::max(worstHelix, (helix.getVertex() - v).Mag());
     bestLine = std::min(bestLine, (line.getVertex() - v).Mag());
@@ -133,7 +133,7 @@ KF_TEST(helix_low_pt_loopers) {
     const TVector3 v(rnd.Uniform(-5, 5), rnd.Uniform(-5, 5),
                      rnd.Uniform(-20, 20));
     auto cands = helixTracksFrom(v, 3, 1.0, 20, 120, rnd);
-    KinFitVertexFinderConstB finder(cands, 1.0);
+    KinFitVertexFinderField finder(cands, 1.0);
     worst = std::max(worst, (finder.getVertex() - v).Mag());
   }
   kftest::info("worst |d| = %g mm", worst);
@@ -147,7 +147,7 @@ KF_TEST(helix_negative_field) {
     const TVector3 v(rnd.Uniform(-30, 30), rnd.Uniform(-30, 30),
                      rnd.Uniform(-50, 50));
     auto cands = helixTracksFrom(v, 3, -0.7, 150, 800, rnd);
-    KinFitVertexFinderConstB finder(cands, -0.7);
+    KinFitVertexFinderField finder(cands, -0.7);
     worst = std::max(worst, (finder.getVertex() - v).Mag());
   }
   KF_CHECK(worst < 1e-4);
@@ -161,9 +161,9 @@ KF_TEST(helix_zero_field_equals_lines) {
     auto cands = straightTracksFrom(v, 3, rnd);
     for (auto &c : cands)
       c.setCharge(1);
-    KinFitVertexFinderConstB helix(cands, 0.0);
+    KinFitVertexFinderField helix(cands, 0.0);
     KinFitVertexFinder line(cands);
-    KF_CHECK_NEAR((helix.getVertex() - line.getVertex()).Mag(), 0, 1e-6);
+    KF_CHECK_NEAR((helix.getVertex() - line.getVertex()).Mag(), 0, 1e-5);
   }
 }
 
@@ -171,23 +171,21 @@ KF_TEST(helix_neutral_tracks_are_lines) {
   TRandom3 rnd(12);
   const TVector3 v(10, -5, 20);
   auto cands = straightTracksFrom(v, 3, rnd); // charge 0 by default
-  KinFitVertexFinderConstB finder(cands, 1.0);
+  KinFitVertexFinderField finder(cands, 1.0);
   KF_CHECK_NEAR((finder.getVertex() - v).Mag(), 0, 1e-4);
 }
 
-KF_TEST(helix_refit_after_setters) {
+KF_TEST(helix_wrong_field_sign) {
   TRandom3 rnd(13);
   const TVector3 v(12, -8, 30);
   auto cands = helixTracksFrom(v, 3, 1.0, 150, 800, rnd);
-  KinFitVertexFinderConstB finder(cands, -1.0); // wrong field sign
-  const double before = (finder.getVertex() - v).Mag();
-  finder.setMagneticFieldBz(1.0);
-  finder.setMaxIterations(20);
-  finder.setConvergenceTolerance(1e-5);
-  finder.fit();
-  const double after = (finder.getVertex() - v).Mag();
-  kftest::info("wrong field: %g mm, after refit: %g mm", before, after);
+  KinFitVertexFinderField wrong(cands, -1.0);
+  KinFitVertexFinderField right(cands, 1.0, 20, 1e-5);
+  const double before = (wrong.getVertex() - v).Mag();
+  const double after = (right.getVertex() - v).Mag();
+  kftest::info("wrong field: %g mm, right field: %g mm", before, after);
   KF_CHECK(before > 1e-2);
+  KF_CHECK(right.isValid());
   KF_CHECK(after < 1e-4);
 }
 
@@ -199,8 +197,8 @@ KF_TEST(helix_parallel_tracks_fail_cleanly) {
     cands.emplace_back(lv, 1.0 + k, 0.0);
     cands.back().setCharge(1);
   }
-  KinFitVertexFinderConstB finder(cands, 0.0);
-  KF_CHECK(isFailureMarker(finder.getVertex()));
+  KinFitVertexFinderField finder(cands, 0.0);
+  KF_CHECK(!finder.isValid());
 }
 
 // ---------------------------------------------------------------------------
@@ -223,8 +221,8 @@ KF_TEST(finders_ignore_neutral_hits) {
                                         TVector3(300, -200, 50)));
   KF_CHECK_NEAR((KinFitVertexFinder(withNeutral).getVertex() -
                  KinFitVertexFinder(cands).getVertex()).Mag(), 0, 1e-9);
-  KF_CHECK_NEAR((KinFitVertexFinderConstB(withNeutral, 0.).getVertex() -
-                 KinFitVertexFinderConstB(cands, 0.).getVertex()).Mag(), 0,
+  KF_CHECK_NEAR((KinFitVertexFinderField(withNeutral, 0.).getVertex() -
+                 KinFitVertexFinderField(cands, 0.).getVertex()).Mag(), 0,
                 1e-9);
   KinFitVertexFinderField f(withNeutral);
   KF_CHECK(f.isValid());

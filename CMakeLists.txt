@@ -42,7 +42,7 @@ endif()
 # Core fitter (KinFitter, particles, vertexing) and analysis layer
 # (KinFitAnalyzer, KinFitDecayBuilder); headers and sources live side by side.
 set(CORE_CLASSES
-    KinFitter KinFitParticle KinFitVertexFinder KinFitVertexFinderConstB
+    KinFitter KinFitParticle KinFitVertexFinder
     KinFitDecayCandFinder KinFitCoordinateConversion KinFitField
     KinFitFieldUniform KinFitFieldByZ KinFitFieldByXZ KinFitFieldFunction
     KinFitTrajectory KinFitVertexFinderField)

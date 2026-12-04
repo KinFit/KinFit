@@ -12,7 +12,6 @@
 #pragma link C++ class KinFitParticle;
 #pragma link C++ class KinFitDecayCandFinder;
 #pragma link C++ class KinFitVertexFinder;
-#pragma link C++ class KinFitVertexFinderConstB;
 #pragma link C++ class KinFitDecayBuilder;
 #pragma link C++ class KinFitAnalyzer;
 #pragma link C++ class KinFitCoordinateConversion;

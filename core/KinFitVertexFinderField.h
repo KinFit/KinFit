@@ -24,6 +24,10 @@
  * tolerance. Neutral hits are skipped (their direction depends on the
  * vertex). Unweighted: meant as start value (KinFitter's common-vertex
  * constraint gives the weighted vertex and its covariance).
+ *
+ * A uniform field (B = 0, constant Bz, constant By, ...) uses the exact
+ * helix, so this also covers the former KinFitVertexFinderConstB:
+ *   KinFitVertexFinderField finder(tracks, 1.0); // Bz = 1 T
  */
 
 #pragma once
@@ -44,6 +48,9 @@ private:
   int fNTracks = 0;
   int fIterations = 0;
 
+  void run(const std::vector<KinFitParticle> &cands, const KinFitField *field,
+           int maxIterations, double tolerance);
+
 public:
   /** @param cands tracks; charged ones follow the field, charge 0 straight
    *         lines, neutral hits are ignored
@@ -53,6 +60,11 @@ public:
   KinFitVertexFinderField(const std::vector<KinFitParticle> &cands,
                           const KinFitField *field = nullptr,
                           int maxIterations = 20, double tolerance = 1e-4);
+
+  /** @brief Constant field Bz [T] along z (helices; 0 = straight lines). */
+  KinFitVertexFinderField(const std::vector<KinFitParticle> &cands,
+                          double bzTesla, int maxIterations = 20,
+                          double tolerance = 1e-4);
 
   /** @brief Vertex [mm]; the last estimate if not converged,
    * (-1000, -1000, -1000) if there is none. */
