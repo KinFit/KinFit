@@ -45,7 +45,8 @@ set(CORE_CLASSES
     KinFitter KinFitParticle KinFitVertexFinder
     KinFitDecayCandFinder KinFitCoordinateConversion KinFitField
     KinFitFieldUniform KinFitFieldByZ KinFitFieldByXZ KinFitFieldFunction
-    KinFitTrajectory KinFitVertexFinderField)
+    KinFitTrajectory KinFitVertexFinderField KinFitFieldGrid
+    KinFitTrackStateZ)
 set(ANALYSIS_CLASSES KinFitAnalyzer KinFitDecayBuilder)
 # Internal helpers of KinFitter: compiled into the library, but neither
 # installed nor part of the ROOT dictionary.

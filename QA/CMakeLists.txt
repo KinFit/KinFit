@@ -33,13 +33,15 @@ kinfit_add_test(test_particle
 
 kinfit_add_test(test_field
   LABELS core field
-  CASES uniform by_of_z_histogram by_of_xz_histogram function)
+  CASES uniform by_of_z_histogram by_of_xz_histogram function
+        grid_interpolation grid_mirror_symmetries)
 
 kinfit_add_test(test_trajectory
   LABELS core field
   CASES radius_and_turning_direction straight_lines helix_equals_runge_kutta
         closest_approach track_parameter_round_trip
-        track_parameters_match_toy_helix closest_approach_jacobian)
+        track_parameters_match_toy_helix closest_approach_jacobian
+        track_state_z_conversion)
 
 kinfit_add_test(test_vertexfinder
   LABELS core vertex

@@ -3,3 +3,5 @@ build*/
 compile_flags.txt
 TODO.md
 log.txt
+__pycache__/
+*.pyc

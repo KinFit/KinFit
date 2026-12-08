@@ -22,5 +22,7 @@
 #pragma link C++ class KinFitFieldFunction;
 #pragma link C++ class KinFitTrajectory;
 #pragma link C++ class KinFitVertexFinderField;
+#pragma link C++ class KinFitFieldGrid;
+#pragma link C++ class KinFitTrackStateZ;
 
 #endif

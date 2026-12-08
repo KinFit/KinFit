@@ -160,6 +160,8 @@ private:
   int rungeKuttaSteps(double s) const;
   /** Runge-Kutta transport over s in n equal steps. */
   void propagateRK(double s, int n, Vec &pos, Vec &dir, Vec *dDirDs) const;
+  /** One Runge-Kutta step of length ds from (r, t). */
+  void rungeKuttaStep(Vec &r, Vec &t, double ds) const;
   /** Local curvature 1/rho [1/mm] at a position (0 for straight lines). */
   double curvature(const Vec &at) const;
   Vec field(const Vec &r) const;

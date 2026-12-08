@@ -118,8 +118,18 @@ TVector3 v = fitter.getVertex();                // + getVertexCovariance()
   to the vertex through the kinematic and mass constraints.
 - **Field models** (`KinFitField`): `KinFitFieldUniform` (B = 0, constant Bz,
   constant By, any constant vector), `KinFitFieldByZ` (By(z) from a TH1),
-  `KinFitFieldByXZ` (By(x, z) from a TH2), `KinFitFieldFunction` (any
-  B(x, y, z)). Tesla, mm, MeV/c.
+  `KinFitFieldByXZ` (By(x, z) from a TH2), `KinFitFieldGrid` (3D map on a
+  regular grid, trilinear, optional mirror symmetries as in dipole maps
+  stored for one octant; the grid is shared between copies),
+  `KinFitFieldFunction` (any B(x, y, z)). Tesla, mm, MeV/c.
+- **Tracks measured as a state on a z plane** (forward spectrometers:
+  x, y, tx = dx/dz, ty = dy/dz, q/p with covariance, e.g. CBM's
+  FairTrackParam): `KinFitTrackStateZ::toParticle(out, mass, field)` follows
+  the track through the field to its PCA to the z axis and propagates the
+  covariance; `setReferenceZ(zTarget)` picks the PCA near the target when a
+  low-pT track passes the axis twice. `toParticleAt(out, mass, field, v)`
+  gives the tangent line at the closest approach to a point v (momentum at
+  a known vertex, for fits without a field).
 - **Momenta in a field:** kinematic and mass constraints use the momentum of
   each charged track at its point of closest approach to the fitted vertex
   (momentum conservation holds there, not at the track's reference point).
